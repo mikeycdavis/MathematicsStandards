@@ -207,3 +207,8 @@ test("unmatched underscores, numbered-list headings, front matter, nested fences
   assert.equal(fragRule(withProof("````\n```\n# In\n````\n\n## Out\n", "in")), "failed");
   assert.equal(fragRule(withProof("## ![i][r] Title\n\n[r]: a.png\n", "-title")), "passed");
 });
+test("undefined reference links are a framework limitation; fences inside containers are tracked", () => {
+  assert.notEqual(fragRule(withProof("## [Proof][unknown]\n", "whatever")), "failed");
+  assert.equal(fragRule(withProof("> ```\n> # In\n> ```\n\n## Out\n", "in")), "failed");
+  assert.equal(fragRule(withProof("- ```\n  # In\n  ```\n\n## Out\n", "out")), "passed");
+});

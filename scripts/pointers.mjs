@@ -234,6 +234,7 @@ export function markdownAnchors(text) {
   let inFence = null; // the opening fence marker while inside a fenced block
   let start0 = 0;
   const lines = String(text).split(/\r?\n/);
+  const defined = new Set([...String(text).matchAll(/^\s{0,3}\[([^\]]+)\]:/gm)].map((m) => m[1].toLowerCase()));
   // YAML front matter is not Markdown content.
   if (lines[0]?.trim() === "---") {
     const close = lines.findIndex((l, k) => k > 0 && /^(---|\.\.\.)\s*$/.test(l));
@@ -241,10 +242,10 @@ export function markdownAnchors(text) {
   }
   for (let i = start0; i < lines.length; i++) {
     const line = lines[i];
-    const fence = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    const fence = /^\s*(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*(`{3,}|~{3,})/.exec(line);
     if (inFence) {
       // A fence closes only with the same character, at least as long as the opener.
-      if (fence && fence[1][0] === inFence[0] && fence[1].length >= inFence.length && /^\s{0,3}(`+|~+)\s*$/.test(line)) inFence = null;
+      if (fence && fence[1][0] === inFence[0] && fence[1].length >= inFence.length && /^\s*(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*(`+|~+)\s*$/.test(line)) inFence = null;
       continue;
     }
     if (fence) {
@@ -258,6 +259,10 @@ export function markdownAnchors(text) {
       let start = i;
       while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>)/.test(lines[start - 1])) start--;
       heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
+    }
+    // A reference-style link whose definition is absent renders literally; this does not reproduce that.
+    if (heading) for (const m of heading[1].matchAll(/\[[^\]]*\]\[([^\]]*)\]/g)) {
+      if (m[1] !== "" && !defined.has(m[1].toLowerCase())) uncertain = true;
     }
     if (heading && [...heading[1].matchAll(/&#?\w+;/g)].some((e) => !/^&(?:amp|lt|gt|quot|nbsp);$/.test(e[0]))) uncertain = true; // numeric/other entities are not decoded here
     // `{#explicit}` wins where a writer supplied one, and the computed slug is still offered: a

@@ -281,6 +281,8 @@ export function markdownAnchors(text) {
       // A setext heading is the whole paragraph above the underline, not only the last line.
       let start = i;
       while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>|\[[^\]]+\]:)/.test(lines[start - 1])) start--;
+      // A paragraph that touches a raw HTML block may not be a paragraph at all; not reproduced here.
+      if (lines.slice(Math.max(0, start - 1), i + 1).some((l) => /^\s{0,3}<\/?[A-Za-z][^>]*>/.test(l))) uncertain = true;
       heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
     }
     // An indented ATX line may be a heading inside a list item (or indented code); not told apart here.

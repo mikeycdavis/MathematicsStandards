@@ -253,3 +253,7 @@ test("code span padding is trimmed; a mid-line comment opener is not a comment b
 test("an indented ATX line is a framework limitation, not an absent anchor", () => {
   assert.notEqual(fragRule(withProof("- item\n\n    ## Proof\n", "nope")), "failed");
 });
+test("a setext paragraph touching a raw HTML block is a framework limitation", () => {
+  assert.notEqual(fragRule(withProof("<div>\nTitle\n=====\n</div>\n", "nope")), "failed");
+  assert.notEqual(fragRule(withProof("<details>\nProof\n---\n", "nope")), "failed");
+});

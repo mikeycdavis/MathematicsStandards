@@ -1194,11 +1194,16 @@ const DOI = /^10\.\d{4,9}\/\S+$/;
  * never extracted at all. A string is now DOI-shaped when it is introduced by `doi`/`doi.org/`, or
  * when it is already a well-formed bare DOI. Trailing sentence punctuation is not part of it.
  */
-export function extractDoiCandidate(citation) {
-  const m = /(?:\bdoi\s*[:=]?\s*|doi\.org\/)(10\.[^\s,;)\]]*)|\b(10\.\d{4,9}\/[^\s,;)\]]+)/i.exec(String(citation));
-  const raw = m?.[1] ?? m?.[2] ?? null;
-  return raw === null ? null : raw.replace(/[.,;:]+$/, "");
+export function extractDoiCandidates(citation) {
+  const out = [];
+  const re = /(?:\bdoi\s*[:=]?\s*|doi\.org\/)(10\.[^\s,;)\]>"'<]*)|\b(10\.\d{4,9}\/[^\s,;)\]>"'<]+)/gi;
+  for (const m of String(citation).matchAll(re)) {
+    const raw = (m[1] ?? m[2]).replace(/[.,;:?!'")>\]’”]+$/u, "");
+    if (raw && !out.includes(raw)) out.push(raw);
+  }
+  return out;
 }
+export const extractDoiCandidate = (citation) => extractDoiCandidates(citation)[0] ?? null;
 const ARXIV = /^(arXiv:)?(\d{4}\.\d{4,5}(v\d+)?|[a-z-]+(\.[A-Z]{2})?\/\d{7})$/i;
 
 function detectLiterature(dangling) {
@@ -1214,9 +1219,9 @@ function detectLiterature(dangling) {
 
   const malformed = [];
   for (const [slug, citation] of ledger.references) {
-    const doi = extractDoiCandidate(citation);
+    const dois = extractDoiCandidates(citation);
     const arxiv = /\barXiv:\s*(\S+)/i.exec(citation)?.[1];
-    if (doi && !DOI.test(doi)) malformed.push(`${slug} — malformed DOI '${doi}'`);
+    for (const doi of dois) if (!DOI.test(doi)) malformed.push(`${slug} — malformed DOI '${doi}'`);
     if (arxiv && !ARXIV.test(arxiv)) malformed.push(`${slug} — malformed arXiv identifier '${arxiv}'`);
   }
   if (malformed.length > 0) {

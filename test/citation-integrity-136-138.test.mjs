@@ -128,3 +128,33 @@ test("adopter run is unchanged when the pack's own integrity fails (control)", (
   assert.equal(r.code, 0);
   assert.ok(r.json.foreignFailures.some((f) => f.rule === "integrity.provenance-digest"));
 });
+
+// --- review findings: anchors GitHub would resolve must not fail now that the rule is required. ---
+function withProof(body, locator) {
+  return validate("locator-anchor-present", (d) => {
+    const proof = join(d, "proofs/clm-0002.md");
+    writeFileSync(proof, body);
+    const t = readFileSync(ledger(d), "utf8").replace(/proofs\/clm-0002\.md#[^\s`,;)]+/g, `proofs/clm-0002.md#${locator}`);
+    writeFileSync(ledger(d), t);
+  }).json;
+}
+const fragRule = (j) => ruleOf(j, "evidence.locator-fragment-resolves").status;
+test("accented heading resolves", () => assert.equal(fragRule(withProof("# Résumé of CLM-0002\n\ntext\n", "résumé-of-clm-0002")), "passed"));
+test("percent-encoded accented anchor resolves", () => assert.equal(fragRule(withProof("# Résumé of CLM-0002\n", "r%C3%A9sum%C3%A9-of-clm-0002")), "passed"));
+test("setext heading resolves", () => assert.equal(fragRule(withProof("Setext Head\n===========\n\ntext\n", "setext-head")), "passed"));
+test("heading containing a link resolves", () => assert.equal(fragRule(withProof("## [link](http://x.y) z\n", "link-z")), "passed"));
+test("duplicate headings resolve with -1 suffix", () => assert.equal(fragRule(withProof("## Base\n\n## Base\n", "base-1")), "passed"));
+test("line anchor is not a project failure", () => assert.notEqual(fragRule(withProof("one\ntwo\nthree\n", "L1-L3")), "failed"));
+test("a genuinely absent anchor still fails", () => assert.equal(fragRule(withProof("## Base\n", "nope")), "failed"));
+test("every DOI in a citation is checked", () => {
+  const { json } = validate("locator-anchor-present", (d) => {
+    writeFileSync(ledger(d), readFileSync(ledger(d), "utf8").replace("Oxford, 1979.", "Oxford, 1979. doi:10.1000/ok; doi:10.12/bad"));
+  });
+  assert.notEqual(ruleOf(json, "literature.resolvable-identifiers").status, "passed");
+});
+test("closing punctuation does not make a good DOI malformed", () => {
+  const { json } = validate("locator-anchor-present", (d) => {
+    writeFileSync(ledger(d), readFileSync(ledger(d), "utf8").replace("Oxford, 1979.", 'Oxford, 1979. <https://doi.org/10.1000/abc> "doi:10.1000/xyz"'));
+  });
+  assert.equal(ruleOf(json, "literature.resolvable-identifiers").status, "passed");
+});

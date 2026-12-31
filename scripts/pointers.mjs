@@ -190,8 +190,11 @@ const FRAGMENT_KINDS = new Map([
 function slug(heading) {
   return heading
     .trim()
+    // Inline links render as their text: `[text](url)` slugs as `text`, not `texturl`.
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .toLowerCase()
-    .replace(/[^\w\s-]/g, "")
+    // Unicode letters, marks and digits survive (a heading `Résumé` is `résumé`, as on GitHub).
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "")
     .replace(/\s+/g, "-");
 }
 
@@ -203,13 +206,19 @@ export function markdownAnchors(text) {
   // that an absent fragment is a failure.
   const seen = new Map();
   let inFence = false;
-  for (const line of String(text).split(/\r?\n/)) {
+  const lines = String(text).split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (/^\s*(```|~~~)/.test(line)) {
       inFence = !inFence;
       continue;
     }
     if (inFence) continue;
-    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    let heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    // Setext headings: a text line underlined with `===` or `---`.
+    if (!heading && /^\s{0,3}\S/.test(line) && !/^\s{0,3}(?:[-*+]\s|>|\d+[.)]\s)/.test(line) && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) {
+      heading = [line, line.trim()];
+    }
     // `{#explicit}` wins where a writer supplied one, and the computed slug is still offered: a
     // document can be linked either way and this reports what the document actually provides.
     if (heading) {
@@ -273,7 +282,20 @@ function resolveFragmentPointer(projectRoot, raw) {
     });
   }
 
+  // `#L10` / `#L10-L12` are GitHub line anchors, not headings. Whether a line exists is not what this
+  // check establishes, so it is set aside as a framework limitation, never reported as a project failure.
+  if (/^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$/.test(fragment)) {
+    return answer(raw, POINTER.unsupported, {
+      target: file.target,
+      kind: file.kind,
+      fragment,
+      reason: `'${fragment}' is a line anchor; line anchors are not resolved by this framework, so it was not looked for.`,
+    });
+  }
+
   const anchors = markdownAnchors(text);
+  let decoded = fragment;
+  try { decoded = decodeURIComponent(fragment); } catch { /* keep as written */ }
   // The declared fragment is compared as written, against the anchors the document actually offers.
   // It is deliberately NOT slugged first: `slug()` strips punctuation, so slugging both sides makes a
   // locator `#a.b` match a heading `A.B` whose only anchor is `ab` — a fragment the document does not
@@ -283,7 +305,7 @@ function resolveFragmentPointer(projectRoot, raw) {
   // slug form, and §3 of design/fe-44-locator-contract.md measured zero anchored evidence locators
   // across both frozen adopters. Headings still contribute their computed slug AND any explicit
   // `{#id}`, so a document remains linkable either way.
-  if (anchors.has(fragment)) {
+  if (anchors.has(fragment) || anchors.has(decoded)) {
     return answer(raw, POINTER.resolved, { target: file.target, kind: "fragment", fragment });
   }
   return answer(raw, POINTER.missing, {
@@ -297,6 +319,6 @@ function resolveFragmentPointer(projectRoot, raw) {
     reason:
       `'${file.target}' exists and contains no section '${fragment}'. Matched against ${anchors.size} heading ` +
       `anchor(s) computed from the document; a heading whose slug a renderer computes differently would read ` +
-      `absent here, which is why this is reported as a recommendation rather than a failure.`,
+      `absent here, which is why an anchor written in a form this framework does not compute should be corrected to the heading's slug.`,
   });
 }

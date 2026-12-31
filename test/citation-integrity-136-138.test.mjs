@@ -173,3 +173,13 @@ test("inline HTML and common entities in a heading resolve", () => {
 test("an uncomputable entity heading makes a missing anchor a framework limitation, not a failure", () => {
   assert.notEqual(fragRule(withProof("## A &copy; B\n", "whatever")), "failed");
 });
+test("rendered-text slugs: code with HTML token, underscore emphasis, reference link, quote/list heading, consecutive setext", () => {
+  assert.equal(fragRule(withProof("## Using `<div>` tags\n", "using-div-tags")), "passed");
+  assert.equal(fragRule(withProof("## `Vec<T>` basics\n", "vect-basics")), "passed");
+  assert.equal(fragRule(withProof("## The _emph_ word\n", "the-emph-word")), "passed");
+  assert.equal(fragRule(withProof("## snake_case name\n", "snake_case-name")), "passed");
+  assert.equal(fragRule(withProof("## [Ref][r]\n\n[r]: http://x\n", "ref")), "passed");
+  assert.equal(fragRule(withProof("> ## Quoted\n", "quoted")), "passed");
+  assert.equal(fragRule(withProof("First\n---\nSecond\n---\n", "second")), "passed");
+  assert.equal(fragRule(withProof("First\n---\nSecond\n---\n", "first")), "passed");
+});

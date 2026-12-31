@@ -188,13 +188,25 @@ const FRAGMENT_KINDS = new Map([
  * matched on. An approximation that does not admit to being one is a claim.
  */
 function slug(heading) {
-  return heading
-    .trim()
-    // Inline links render as their text: `[text](url)` slugs as `text`, not `texturl`.
+  // Render the heading to text first. Code spans are literal, so they are lifted out before any
+  // markup stripping and put back afterwards.
+  const literal = [];
+  const lifted = heading.trim().replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_m, _t, body) => {
+    literal.push(body);
+    return `\u0000${literal.length - 1}\u0000`;
+  });
+  const rendered = lifted
+    // Links render as their text: `[text](url)` and `[text][ref]` slug as `text`.
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    // Inline HTML renders as its text and entities as their character.
+    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    // Inline HTML renders as its text and common entities as their character.
     .replace(/<\/?[A-Za-z][^>]*>/g, "")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")
+    // Underscore emphasis delimiters (opening or closing at a word boundary); word-internal `_` stays.
+    .replace(/(^|[^\p{L}\p{N}_])_+(?=\S)/gu, "$1")
+    .replace(/(?<=\S)_+(?=$|[^\p{L}\p{N}_])/gu, "")
+    .replace(/\u0000(\d+)\u0000/g, (_m, n) => literal[Number(n)]);
+  return rendered
     .toLowerCase()
     // Unicode letters, marks and digits survive (a heading `Résumé` is `résumé`, as on GitHub).
     .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "")
@@ -219,12 +231,12 @@ export function markdownAnchors(text) {
       continue;
     }
     if (inFence) continue;
-    let heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    let heading = /^\s{0,3}(?:(?:>\s*|[-*+]\s+))*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
     // Setext headings: a text line underlined with `===` or `---`.
     if (!heading && /^\s{0,3}\S/.test(line) && !/^\s{0,3}(?:[-*+]\s|>|\d+[.)]\s)/.test(line) && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) {
       // A setext heading is the whole paragraph above the underline, not only the last line.
       let start = i;
-      while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>)/.test(lines[start - 1])) start--;
+      while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>)/.test(lines[start - 1])) start--;
       heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
     }
     if (heading && /&#?\w+;/.test(heading[1])) uncertain = true; // numeric/other entities are not decoded here

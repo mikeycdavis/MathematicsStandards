@@ -209,6 +209,7 @@ function slug(heading) {
     .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
     // Autolinks render as their visible URL.
     .replace(/<([A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*)>/g, "$1")
+    .replace(/<!--[\s\S]*?-->/g, "")
     // Inline HTML renders as its text and common entities as their character.
     .replace(/<\/?[A-Za-z][^>]*>/g, "")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")

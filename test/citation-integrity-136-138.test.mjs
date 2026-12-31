@@ -243,3 +243,6 @@ test("commented-out headings issue no anchors; a quote ends its fence", () => {
 test("a list item ends its fence", () => {
   assert.equal(fragRule(withProof("- ```\n  code\n\n## Real\n\n```\ny\n```\n", "real")), "passed");
 });
+test("a comment opener inside a code span is not a comment", () => {
+  assert.equal(fragRule(withProof("## The `<!--` token\n\n## After\n", "after")), "passed");
+});

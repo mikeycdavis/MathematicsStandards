@@ -1,0 +1,130 @@
+// Regressions for #136 (option A), #138 and the framework-subject integrity self-check.
+// Fixtures are copied to the OS temp dir first: validate inside the repo would pick up the ancestor project-policy.yml.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+
+const ROOT = resolve(process.env.MS_ROOT ?? ".");
+const CLI = join(ROOT, "scripts/standards.mjs");
+function validate(fixture, edit) {
+  const dir = mkdtempSync(join(tmpdir(), "ms-draft-"));
+  cpSync(join(ROOT, "test/fixtures", fixture), dir, { recursive: true });
+  if (edit) edit(dir);
+  const p = spawnSync(process.execPath, [CLI, "validate", dir, "--json"], { encoding: "utf8" });
+  return { code: p.status, json: JSON.parse(p.stdout) };
+}
+const ruleOf = (j, id) => j.results.find((r) => r.ruleId === id);
+const ledger = (dir) => join(dir, "artifacts/claims-ledger.md");
+
+// --- #136 C1/C2. RED today: status COMPLIANT, score 100, surface resolved-nonempty. -------------
+// Written for option A (Mike-approved 2026-12-23: the surface and the verdict must reflect an absent anchor). If the owner
+// picks option B (the warning is sufficient) replace the two assertions on `surface` with a test
+// that pins the current warning and the COMPLIANT verdict, and record the decision in the CHANGELOG.
+test("#136 an anchor that does not exist is not reported as resolved by the inspected surface", () => {
+  const { json } = validate("locator-anchor-absent");
+  assert.equal(ruleOf(json, "evidence.locator-fragment-resolves").status, "failed"); // option A: required/error
+  const surf = ruleOf(json, "evidence.artifact-linked").inspected.surfaces.find((s) => s.surface === "cited-artifacts");
+  assert.ok(surf.reason && /not found/.test(surf.reason), "cited-artifacts must say a declared locator was not found");
+  assert.deepEqual(surf.paths.filter((i) => i.includes("#")), [], "items stay bare files (design D7)");
+});
+// Controls: a valid anchor, a duplicate-heading anchor, a missing file and a bare file still behave.
+test("#136 control: resolvable anchor stays COMPLIANT with no surface reason", () => {
+  const { json, code } = validate("locator-anchor-present");
+  assert.equal(code, 0);
+  assert.equal(json.status, "COMPLIANT");
+  const surf = ruleOf(json, "evidence.artifact-linked").inspected.surfaces.find((s) => s.surface === "cited-artifacts");
+  assert.ok(!surf.reason);
+});
+test("#136 control: anchor plus missing file still fails artifact-linked (D3)", () => {
+  const { json } = validate("locator-anchor-and-missing-file");
+  assert.equal(ruleOf(json, "evidence.artifact-linked").status, "failed");
+});
+test("#136 control: a failing anchor exits non-zero", () => {
+  assert.notEqual(validate("locator-anchor-absent").code, 0);
+});
+test("#136 envelope schemaVersion stays 2.0", () => {
+  assert.equal(validate("locator-anchor-absent").json.schemaVersion, "2.0");
+});
+test("#136 a missing anchor changes the overall verdict (option A only)", () => {
+  const { json } = validate("locator-anchor-absent");
+  assert.notEqual(json.status, "COMPLIANT");
+});
+
+// --- DOI arm of literature.resolvable-identifiers is unreachable. RED today. --------------------
+// detectLiterature extracts /\b(10\.\d{4,9}\/\S+)/ and then tests it with /^10\.\d{4,9}\/\S+$/, so the
+// test can never fail. A DOI whose prefix has too few digits is never extracted, so never flagged.
+for (const bad of ["doi 10.12/x", "doi:10.1234.abc", "DOI 10.12345"]) {
+  test(`malformed DOI is reported: ${bad}`, () => {
+    const { json } = validate("locator-anchor-present", (d) => {
+      const t = readFileSync(ledger(d), "utf8").replace("Oxford, 1979.", `Oxford, 1979. ${bad}`);
+      writeFileSync(ledger(d), t);
+    });
+    assert.notEqual(ruleOf(json, "literature.resolvable-identifiers").status, "passed");
+  });
+}
+// Control, green today: the arXiv arm does fire.
+test("malformed arXiv identifier is reported (control)", () => {
+  const { json } = validate("locator-anchor-present", (d) => {
+    writeFileSync(ledger(d), readFileSync(ledger(d), "utf8").replace("Oxford, 1979.", "Oxford, 1979. arXiv:12345"));
+  });
+  assert.equal(ruleOf(json, "literature.resolvable-identifiers").status, "warning");
+});
+
+// --- #138 negative controls: well-formed identifiers and prose numbers stay quiet. ---------------
+for (const good of ["doi:10.1000/xyz123", "https://doi.org/10.1038/nature12373.", "DOI 10.1007/978-3-540-77974-2, pp. 10.5"]) {
+  test(`well-formed DOI is not flagged: ${good}`, () => {
+    const { json } = validate("locator-anchor-present", (d) => {
+      writeFileSync(ledger(d), readFileSync(ledger(d), "utf8").replace("Oxford, 1979.", `Oxford, 1979. ${good}`));
+    });
+    assert.equal(ruleOf(json, "literature.resolvable-identifiers").status, "passed");
+  });
+}
+test("prose decimal 'p. 10.5' is not read as a DOI", () => {
+  const { json } = validate("locator-anchor-present", (d) => {
+    writeFileSync(ledger(d), readFileSync(ledger(d), "utf8").replace("Oxford, 1979.", "Oxford, 1979, p. 10.5."));
+  });
+  assert.equal(ruleOf(json, "literature.resolvable-identifiers").status, "passed");
+});
+
+// --- validate on a framework-integrity failure. Run against a COPY of the pack in OS temp. -------
+import { cpSync as cp, rmSync } from "node:fs";
+function packCopy() {
+  const dir = mkdtempSync(join(tmpdir(), "ms-pack-"));
+  cp(ROOT, dir, { recursive: true, filter: (s) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(s) });
+  return dir;
+}
+const tamper = (pack) => {
+  const f = join(pack, "artifacts/provenance-digests.json");
+  writeFileSync(f, readFileSync(f, "utf8").replace(/[0-9a-f]{64}/, "0".repeat(64)));
+};
+const run = (pack, target, ...a) => {
+  const p = spawnSync(process.execPath, [join(pack, "scripts/standards.mjs"), "validate", target, "--json", ...a], { encoding: "utf8" });
+  return { code: p.status, json: JSON.parse(p.stdout) };
+};
+test("self-validation: untampered pack is COMPLIANT, exit 0 (control)", () => {
+  const pack = packCopy();
+  const r = run(pack, pack);
+  assert.equal(r.code, 0);
+  assert.equal(r.json.status, "COMPLIANT");
+});
+test("self-validation: a failed integrity rule makes the pack NON_COMPLIANT, exit 1", () => {
+  const pack = packCopy();
+  tamper(pack);
+  const r = run(pack, pack);
+  assert.equal(r.json.status, "NON_COMPLIANT");
+  assert.notEqual(r.code, 0);
+  assert.ok(r.json.foreignFailures.some((f) => f.rule === "integrity.provenance-digest"), "still named");
+});
+test("adopter run is unchanged when the pack's own integrity fails (control)", () => {
+  const pack = packCopy();
+  tamper(pack);
+  const dir = mkdtempSync(join(tmpdir(), "ms-adopter-"));
+  cpSync(join(ROOT, "test/fixtures/locator-anchor-present"), dir, { recursive: true });
+  const r = run(pack, dir);
+  assert.equal(r.json.status, "COMPLIANT");
+  assert.equal(r.code, 0);
+  assert.ok(r.json.foreignFailures.some((f) => f.rule === "integrity.provenance-digest"));
+});

@@ -198,6 +198,10 @@ function slug(heading) {
 /** Every anchor a Markdown document offers: heading slugs, plus explicit `id=`/`name=` attributes. */
 export function markdownAnchors(text) {
   const anchors = new Set();
+  // #136: a renderer gives the second heading with the same slug `<slug>-1`, the third `<slug>-2`.
+  // Offering those is what keeps a locator that a reader can follow from being reported absent now
+  // that an absent fragment is a failure.
+  const seen = new Map();
   let inFence = false;
   for (const line of String(text).split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) {
@@ -211,7 +215,10 @@ export function markdownAnchors(text) {
     if (heading) {
       const explicit = /\{#([^}\s]+)\}\s*$/.exec(heading[1]);
       if (explicit) anchors.add(explicit[1]);
-      anchors.add(slug(heading[1].replace(/\{#[^}\s]+\}\s*$/, "")));
+      const computed = slug(heading[1].replace(/\{#[^}\s]+\}\s*$/, ""));
+      const times = seen.get(computed) ?? 0;
+      seen.set(computed, times + 1);
+      anchors.add(times === 0 ? computed : `${computed}-${times}`);
     }
     for (const m of line.matchAll(/<[^>]*\b(?:id|name)\s*=\s*["']([^"']+)["']/g)) anchors.add(m[1]);
   }

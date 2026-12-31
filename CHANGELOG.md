@@ -11,6 +11,21 @@ is one of the arms protecting Standard 21 (see `standards/21-standards-integrity
 
 ## Unreleased
 
+**MAJOR-bundle changes, held for 4.0.0 (#136, #138; VERSION unchanged).**
+- `evidence.locator-fragment-resolves` is reclassified `recommended`/`warning` to `required`/`error`
+  (#136, owner-approved option A). A rule introduced in 3.1.0 changes level, which is a reclassification and
+  therefore MAJOR. A locator naming a section that is not in an existing file now fails, moves the verdict,
+  and is named in the `cited-artifacts` surface `reason`. `evidence.artifact-linked` is unchanged, `paths`
+  stay bare files, no state token or envelope key is added, `schemaVersion` stays 2.0. Locators in files
+  this framework cannot follow (Lean, Python) remain a framework limitation: not-evaluated, never a project
+  failure. Repeated headings now also resolve as `slug-1`, `slug-2`. Only fixtures with an absent anchor change verdict.
+- `literature.resolvable-identifiers`: the malformed-DOI arm was unreachable (the extraction pattern equalled
+  the validity pattern). Extraction is now loose and validity strict, so `10.12/x` and `doi:10.1234.abc` are
+  reported. A well-formed but fabricated DOI still passes by design (offline check).
+- `validate` of the framework's own checkout counts a failed framework-subject integrity rule
+  (`integrity.provenance-digest`, `integrity.rule-lifecycle-honest`) as a project failure: NON_COMPLIANT, exit 1.
+  Adopter runs are unchanged. Scoring is unchanged (a held decision).
+
 **Split-subject applicability for manual-review rules (FE-25, #56; refs only).**
 `applicability.<rule>.mode: split-subject` with `declaredSubject`, `appliesTo`,
 `structurallyImpossibleFor` and a required `revisitWhen`; shared semantic validation in `validate`,

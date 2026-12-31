@@ -192,7 +192,7 @@ function slug(heading) {
   // markup stripping and put back afterwards.
   const literal = [];
   const lifted = heading.trim().replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_m, _t, body) => {
-    literal.push(body);
+    literal.push(/^ .*[^ ].* $/s.test(body) ? body.slice(1, -1) : body);
     return `\u0000${literal.length - 1}\u0000`;
   });
   // Backslash-escaped punctuation is literal text, not markup (`Foo\_bar` keeps its underscore).
@@ -259,7 +259,7 @@ export function markdownAnchors(text) {
       continue;
     }
     const noCode = line.replace(/(`+)[^`]*?\1/g, "");
-    if (!inFence && /<!--/.test(noCode) && !/<!--[\s\S]*-->/.test(noCode)) {
+    if (!inFence && /^\s{0,3}<!--/.test(noCode) && !/<!--[\s\S]*-->/.test(noCode)) {
       inComment = true; // a multi-line HTML comment renders nothing
       continue;
     }

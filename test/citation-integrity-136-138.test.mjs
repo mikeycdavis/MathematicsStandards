@@ -246,3 +246,7 @@ test("a list item ends its fence", () => {
 test("a comment opener inside a code span is not a comment", () => {
   assert.equal(fragRule(withProof("## The `<!--` token\n\n## After\n", "after")), "passed");
 });
+test("code span padding is trimmed; a mid-line comment opener is not a comment block", () => {
+  assert.equal(fragRule(withProof("# ` a `\n", "a")), "passed");
+  assert.equal(fragRule(withProof("text <!-- a\n# Two\n-->\n", "two")), "passed");
+});

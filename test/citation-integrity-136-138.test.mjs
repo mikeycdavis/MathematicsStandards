@@ -232,3 +232,7 @@ test("inline triple-backtick spans and indented code do not open fences", () => 
   assert.equal(fragRule(withProof("```x``` text\n\n## Before\n\n```js\ncode\n```\n\n## After\n", "before")), "passed");
   assert.equal(fragRule(withProof("para\n\n    ```\n    code\n\n## Before\n\n```js\nc\n```\n\n## After\n", "before")), "passed");
 });
+test("shortcut-reference images and list-contained setext", () => {
+  assert.equal(fragRule(withProof("## ![logo] Title\n\n[logo]: logo.png\n", "-title")), "passed");
+  assert.notEqual(fragRule(withProof("- Proof\n  =====\n", "nope")), "failed");
+});

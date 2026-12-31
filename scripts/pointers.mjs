@@ -203,6 +203,7 @@ function slug(heading) {
   const rendered = escaped
     // Images contribute no text to the heading.
     .replace(/!\[[^\]]*\]\[[^\]]*\]/g, "")
+    .replace(/!\[[^\]]+\](?![\[(])/g, "")
     .replace(/!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g, "")
     // Links render as their text: `[text](url)` and `[text][ref]` slug as `text`.
     .replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
@@ -265,8 +266,13 @@ export function markdownAnchors(text) {
       while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>|\[[^\]]+\]:)/.test(lines[start - 1])) start--;
       heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
     }
+    // A setext underline inside a list item is not reproduced here either.
+    if (!heading && /^\s{0,3}(?:[-*+]|\d{1,9}[.)])\s+\S/.test(line) && /^\s{2,}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) uncertain = true;
     // A setext underline inside a blockquote or list item is not reproduced here.
     if (!heading && /^\s{0,3}>/.test(line) && /^\s{0,3}(?:>\s*)+(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) uncertain = true;
+    for (const m of (heading?.[1] ?? "").matchAll(/!\[([^\]]+)\](?![\[(])/g)) {
+      if (!defined.has(m[1].toLowerCase())) uncertain = true;
+    }
     // A reference-style link whose definition is absent renders literally; this does not reproduce that.
     if (heading) for (const m of heading[1].matchAll(/\[[^\]]*\]\[([^\]]*)\]/g)) {
       if (m[1] !== "" && !defined.has(m[1].toLowerCase())) uncertain = true;

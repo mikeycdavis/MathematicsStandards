@@ -158,3 +158,7 @@ test("closing punctuation does not make a good DOI malformed", () => {
   });
   assert.equal(ruleOf(json, "literature.resolvable-identifiers").status, "passed");
 });
+test("duplicate headings colliding with a literal suffix resolve like GitHub (base, base-1, base-1-1)", () => {
+  const body = "## Base\n\n## Base\n\n## Base-1\n";
+  for (const a of ["base", "base-1", "base-1-1"]) assert.equal(fragRule(withProof(body, a)), "passed", a);
+});

@@ -205,6 +205,7 @@ export function markdownAnchors(text) {
   // Offering those is what keeps a locator that a reader can follow from being reported absent now
   // that an absent fragment is a failure.
   const seen = new Map();
+  const issued = new Set();
   let inFence = false;
   const lines = String(text).split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -225,9 +226,14 @@ export function markdownAnchors(text) {
       const explicit = /\{#([^}\s]+)\}\s*$/.exec(heading[1]);
       if (explicit) anchors.add(explicit[1]);
       const computed = slug(heading[1].replace(/\{#[^}\s]+\}\s*$/, ""));
-      const times = seen.get(computed) ?? 0;
-      seen.set(computed, times + 1);
-      anchors.add(times === 0 ? computed : `${computed}-${times}`);
+      // Allocate against every anchor already issued, as GitHub does: `## Base`, `## Base`, `## Base-1`
+      // yield `base`, `base-1` and `base-1-1`.
+      let candidate = computed;
+      let times = seen.get(computed) ?? 0;
+      while (issued.has(candidate)) candidate = `${computed}-${++times}`;
+      seen.set(computed, times);
+      issued.add(candidate);
+      anchors.add(candidate);
     }
     for (const m of line.matchAll(/<[^>]*\b(?:id|name)\s*=\s*["']([^"']+)["']/g)) anchors.add(m[1]);
   }

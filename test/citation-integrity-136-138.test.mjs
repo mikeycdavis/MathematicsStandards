@@ -183,3 +183,8 @@ test("rendered-text slugs: code with HTML token, underscore emphasis, reference 
   assert.equal(fragRule(withProof("First\n---\nSecond\n---\n", "second")), "passed");
   assert.equal(fragRule(withProof("First\n---\nSecond\n---\n", "first")), "passed");
 });
+test("common entities do not make the document uncertain; thematic breaks are not headings", () => {
+  assert.equal(fragRule(withProof("## A &amp; B\n", "nope")), "failed");
+  assert.equal(fragRule(withProof("---\n---\n\n## Real\n", "---")), "failed");
+  assert.equal(fragRule(withProof("---\n---\n\n## Real\n", "real")), "passed");
+});

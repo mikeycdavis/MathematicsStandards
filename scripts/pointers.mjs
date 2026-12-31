@@ -233,13 +233,13 @@ export function markdownAnchors(text) {
     if (inFence) continue;
     let heading = /^\s{0,3}(?:(?:>\s*|[-*+]\s+))*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
     // Setext headings: a text line underlined with `===` or `---`.
-    if (!heading && /^\s{0,3}\S/.test(line) && !/^\s{0,3}(?:[-*+]\s|>|\d+[.)]\s)/.test(line) && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) {
+    if (!heading && /^\s{0,3}\S/.test(line) && !/^\s{0,3}(?:=+|-+|(?:\*\s*){3,}|(?:_\s*){3,})\s*$/.test(line) && !/^\s{0,3}(?:[-*+]\s|>|\d+[.)]\s)/.test(line) && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) {
       // A setext heading is the whole paragraph above the underline, not only the last line.
       let start = i;
       while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>)/.test(lines[start - 1])) start--;
       heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
     }
-    if (heading && /&#?\w+;/.test(heading[1])) uncertain = true; // numeric/other entities are not decoded here
+    if (heading && [...heading[1].matchAll(/&#?\w+;/g)].some((e) => !/^&(?:amp|lt|gt|quot|nbsp);$/.test(e[0]))) uncertain = true; // numeric/other entities are not decoded here
     // `{#explicit}` wins where a writer supplied one, and the computed slug is still offered: a
     // document can be linked either way and this reports what the document actually provides.
     if (heading) {

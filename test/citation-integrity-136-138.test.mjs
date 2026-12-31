@@ -195,3 +195,15 @@ test("escaped underscores stay literal and image alt text is dropped", () => {
   assert.equal(fragRule(withProof("## Foo\\_bar\n", "foo_bar")), "passed");
   assert.equal(fragRule(withProof("## ![img](a.png) Title\n", "-title")), "passed");
 });
+test("link destinations with balanced parentheses render as their text", () => {
+  assert.equal(fragRule(withProof("## [Proof](http://x/a_(b)) details\n", "proof-details")), "passed");
+});
+test("unmatched underscores, numbered-list headings, front matter, nested fences, reference images", () => {
+  assert.equal(fragRule(withProof("## _config\n", "_config")), "passed");
+  assert.equal(fragRule(withProof("## foo_ bar\n", "foo_-bar")), "passed");
+  assert.equal(fragRule(withProof("## The _emph_ word\n", "the-emph-word")), "passed");
+  assert.equal(fragRule(withProof("1. # Foo\n", "foo")), "passed");
+  assert.equal(fragRule(withProof("---\ntitle: T\n---\n\n## Real\n", "title-t")), "failed");
+  assert.equal(fragRule(withProof("````\n```\n# In\n````\n\n## Out\n", "in")), "failed");
+  assert.equal(fragRule(withProof("## ![i][r] Title\n\n[r]: a.png\n", "-title")), "passed");
+});

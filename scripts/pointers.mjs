@@ -202,18 +202,18 @@ function slug(heading) {
   });
   const rendered = escaped
     // Images contribute no text to the heading.
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/!\[[^\]]*\]\[[^\]]*\]/g, "")
+    .replace(/!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g, "")
     // Links render as their text: `[text](url)` and `[text][ref]` slug as `text`.
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
     .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
     // Autolinks render as their visible URL.
     .replace(/<([A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*)>/g, "$1")
     // Inline HTML renders as its text and common entities as their character.
     .replace(/<\/?[A-Za-z][^>]*>/g, "")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")
-    // Underscore emphasis delimiters (opening or closing at a word boundary); word-internal `_` stays.
-    .replace(/(^|[^\p{L}\p{N}_])_+(?=\S)/gu, "$1")
-    .replace(/(?<=\S)_+(?=$|[^\p{L}\p{N}_])/gu, "")
+    // Paired underscore emphasis (`_x_`, `__x__`) loses its delimiters; an unmatched or word-internal `_` stays.
+    .replace(/(^|[^\p{L}\p{N}_])(_+)(?=\S)((?:(?!\2)[\s\S])*?\S)\2(?=$|[^\p{L}\p{N}_])/gu, "$1$3")
     .replace(/\u0000(\d+)\u0000/g, (_m, n) => literal[Number(n)]);
   return rendered
     .toLowerCase()
@@ -231,16 +231,27 @@ export function markdownAnchors(text) {
   const seen = new Map();
   let uncertain = false;
   const issued = new Set();
-  let inFence = false;
+  let inFence = null; // the opening fence marker while inside a fenced block
+  let start0 = 0;
   const lines = String(text).split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
+  // YAML front matter is not Markdown content.
+  if (lines[0]?.trim() === "---") {
+    const close = lines.findIndex((l, k) => k > 0 && /^(---|\.\.\.)\s*$/.test(l));
+    if (close > 0) start0 = close + 1;
+  }
+  for (let i = start0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
+    const fence = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (inFence) {
+      // A fence closes only with the same character, at least as long as the opener.
+      if (fence && fence[1][0] === inFence[0] && fence[1].length >= inFence.length && /^\s{0,3}(`+|~+)\s*$/.test(line)) inFence = null;
       continue;
     }
-    if (inFence) continue;
-    let heading = /^\s{0,3}(?:(?:>\s*|[-*+]\s+))*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    if (fence) {
+      inFence = fence[1];
+      continue;
+    }
+    let heading = /^\s{0,3}(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
     // Setext headings: a text line underlined with `===` or `---`.
     if (!heading && /^\s{0,3}\S/.test(line) && !/^\s{0,3}(?:=+|-+|(?:\*\s*){3,}|(?:_\s*){3,})\s*$/.test(line) && !/^\s{0,3}(?:[-*+]\s|>|\d+[.)]\s)/.test(line) && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) {
       // A setext heading is the whole paragraph above the underline, not only the last line.

@@ -195,10 +195,19 @@ function slug(heading) {
     literal.push(body);
     return `\u0000${literal.length - 1}\u0000`;
   });
-  const rendered = lifted
+  // Backslash-escaped punctuation is literal text, not markup (`Foo\_bar` keeps its underscore).
+  const escaped = lifted.replace(/\\([!-\/:-@\[-`{-~])/g, (_m, ch) => {
+    literal.push(ch);
+    return `\u0000${literal.length - 1}\u0000`;
+  });
+  const rendered = escaped
+    // Images contribute no text to the heading.
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     // Links render as their text: `[text](url)` and `[text][ref]` slug as `text`.
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    // Autolinks render as their visible URL.
+    .replace(/<([A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*)>/g, "$1")
     // Inline HTML renders as its text and common entities as their character.
     .replace(/<\/?[A-Za-z][^>]*>/g, "")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")

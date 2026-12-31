@@ -16,7 +16,7 @@ is one of the arms protecting Standard 21 (see `standards/21-standards-integrity
   (#136, owner-approved option A). A rule introduced in 3.1.0 changes level, which is a reclassification and
   therefore MAJOR. A locator naming a section that is not in an existing file now fails, moves the verdict,
   and is named in the `cited-artifacts` surface `reason`. `evidence.artifact-linked` is unchanged, `paths`
-  stay bare files, no state token or envelope key is added, `schemaVersion` stays 2.0. Locators in files
+  stay bare files, no state token or envelope key is added, `schemaVersion` stays 2.0. Because the rule is now required, `denominator.scored` rises by one (22 to 23) for a project with a resolvable anchored locator, and a missing anchor lowers the score; the scoring method itself is unchanged. Locators in files
   this framework cannot follow (Lean, Python) remain a framework limitation: not-evaluated, never a project
   failure. Repeated headings now also resolve as `slug-1`, `slug-2`. Only fixtures with an absent anchor change verdict.
 - `literature.resolvable-identifiers`: the malformed-DOI arm was unreachable (the extraction pattern equalled

@@ -188,3 +188,10 @@ test("common entities do not make the document uncertain; thematic breaks are no
   assert.equal(fragRule(withProof("---\n---\n\n## Real\n", "---")), "failed");
   assert.equal(fragRule(withProof("---\n---\n\n## Real\n", "real")), "passed");
 });
+test("autolink heading text is kept in the slug", () => {
+  assert.equal(fragRule(withProof("## <https://example.com>\n", "httpsexamplecom")), "passed");
+});
+test("escaped underscores stay literal and image alt text is dropped", () => {
+  assert.equal(fragRule(withProof("## Foo\\_bar\n", "foo_bar")), "passed");
+  assert.equal(fragRule(withProof("## ![img](a.png) Title\n", "-title")), "passed");
+});

@@ -244,7 +244,10 @@ export function markdownAnchors(text) {
   }
   for (let i = start0; i < lines.length; i++) {
     const line = lines[i];
-    const fence = /^\s*(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*(`{3,}|~{3,})/.exec(line);
+    let fence = /^(\s*)((?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*)(`{3,}|~{3,})(.*)$/.exec(line);
+    // CommonMark: 4+ spaces without a container is indented code; a backtick fence's info string has no backtick.
+    if (fence && ((fence[2] === "" && fence[1].replace(/\t/g, "    ").length >= 4) || (fence[3][0] === "`" && fence[4].includes("`")))) fence = null;
+    if (fence) fence = [fence[0], fence[3]];
     if (inFence) {
       // A fence closes only with the same character, at least as long as the opener.
       if (fence && fence[1][0] === inFence[0] && fence[1].length >= inFence.length && /^\s*(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*(`+|~+)\s*$/.test(line)) inFence = null;
@@ -259,9 +262,11 @@ export function markdownAnchors(text) {
     if (!heading && /^\s{0,3}\S/.test(line) && !/^\s{0,3}(?:=+|-+|(?:\*\s*){3,}|(?:_\s*){3,})\s*$/.test(line) && !/^\s{0,3}(?:[-*+]\s|>|\d+[.)]\s)/.test(line) && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) {
       // A setext heading is the whole paragraph above the underline, not only the last line.
       let start = i;
-      while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>)/.test(lines[start - 1])) start--;
+      while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>|\[[^\]]+\]:)/.test(lines[start - 1])) start--;
       heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
     }
+    // A setext underline inside a blockquote or list item is not reproduced here.
+    if (!heading && /^\s{0,3}>/.test(line) && /^\s{0,3}(?:>\s*)+(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) uncertain = true;
     // A reference-style link whose definition is absent renders literally; this does not reproduce that.
     if (heading) for (const m of heading[1].matchAll(/\[[^\]]*\]\[([^\]]*)\]/g)) {
       if (m[1] !== "" && !defined.has(m[1].toLowerCase())) uncertain = true;

@@ -224,3 +224,11 @@ test("email autolink text is kept in the slug", () => {
 test("an opening thematic break is not front matter", () => {
   assert.equal(fragRule(withProof("---\n\n## Proof\n\ntext\n\n---\n", "proof")), "passed");
 });
+test("blockquoted setext is a framework limitation; reference definitions end a setext paragraph", () => {
+  assert.notEqual(fragRule(withProof("> Proof\n> =====\n", "nope")), "failed");
+  assert.equal(fragRule(withProof("[r]: http://x\nTitle\n=====\n", "title")), "passed");
+});
+test("inline triple-backtick spans and indented code do not open fences", () => {
+  assert.equal(fragRule(withProof("```x``` text\n\n## Before\n\n```js\ncode\n```\n\n## After\n", "before")), "passed");
+  assert.equal(fragRule(withProof("para\n\n    ```\n    code\n\n## Before\n\n```js\nc\n```\n\n## After\n", "before")), "passed");
+});

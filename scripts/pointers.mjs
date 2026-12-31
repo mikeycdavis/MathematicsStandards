@@ -283,6 +283,8 @@ export function markdownAnchors(text) {
       while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>|\[[^\]]+\]:)/.test(lines[start - 1])) start--;
       heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
     }
+    // An indented ATX line may be a heading inside a list item (or indented code); not told apart here.
+    if (!heading && /^(?: {4,}|\t)#{1,6}\s+\S/.test(line)) uncertain = true;
     // A setext underline inside a list item is not reproduced here either.
     if (!heading && /^\s{0,3}(?:[-*+]|\d{1,9}[.)])\s+\S/.test(line) && /^\s{2,}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) uncertain = true;
     // A setext underline inside a blockquote or list item is not reproduced here.

@@ -250,3 +250,6 @@ test("code span padding is trimmed; a mid-line comment opener is not a comment b
   assert.equal(fragRule(withProof("# ` a `\n", "a")), "passed");
   assert.equal(fragRule(withProof("text <!-- a\n# Two\n-->\n", "two")), "passed");
 });
+test("an indented ATX line is a framework limitation, not an absent anchor", () => {
+  assert.notEqual(fragRule(withProof("- item\n\n    ## Proof\n", "nope")), "failed");
+});

@@ -238,7 +238,7 @@ export function markdownAnchors(text) {
   const lines = String(text).split(/\r?\n/);
   const defined = new Set([...String(text).matchAll(/^\s{0,3}\[([^\]]+)\]:/gm)].map((m) => m[1].toLowerCase()));
   // YAML front matter is not Markdown content.
-  if (lines[0]?.trim() === "---") {
+  if (lines[0]?.trim() === "---" && /^[A-Za-z_][\w-]*\s*:/.test(lines[1] ?? "")) {
     const close = lines.findIndex((l, k) => k > 0 && /^(---|\.\.\.)\s*$/.test(l));
     if (close > 0) start0 = close + 1;
   }

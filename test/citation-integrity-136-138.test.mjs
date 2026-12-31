@@ -221,3 +221,6 @@ test("HTML comments in a heading are dropped", () => {
 test("email autolink text is kept in the slug", () => {
   assert.equal(fragRule(withProof("## Contact <alice@example.com>\n", "contact-aliceexamplecom")), "passed");
 });
+test("an opening thematic break is not front matter", () => {
+  assert.equal(fragRule(withProof("---\n\n## Proof\n\ntext\n\n---\n", "proof")), "passed");
+});

@@ -218,3 +218,6 @@ test("a fence left open at the end of a document is a framework limitation", () 
 test("HTML comments in a heading are dropped", () => {
   assert.equal(fragRule(withProof("## A <!-- note --> B\n", "a--b")), "passed");
 });
+test("email autolink text is kept in the slug", () => {
+  assert.equal(fragRule(withProof("## Contact <alice@example.com>\n", "contact-aliceexamplecom")), "passed");
+});

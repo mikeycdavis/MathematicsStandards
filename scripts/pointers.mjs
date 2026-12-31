@@ -282,6 +282,8 @@ export function markdownAnchors(text) {
     }
     for (const m of line.matchAll(/<[^>]*\b(?:id|name)\s*=\s*["']([^"']+)["']/g)) anchors.add(m[1]);
   }
+  // A fence still open at the end of the document may have been ended by its container instead; not reproduced here.
+  if (inFence) uncertain = true;
   anchors.delete("");
   // A heading whose rendering this slugger does not reproduce (an entity other than the common ones).
   // Exposed so a missing anchor beside such a heading is a framework limitation, not a project failure.

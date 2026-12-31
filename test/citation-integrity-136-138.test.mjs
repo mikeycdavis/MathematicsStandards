@@ -212,3 +212,6 @@ test("undefined reference links are a framework limitation; fences inside contai
   assert.equal(fragRule(withProof("> ```\n> # In\n> ```\n\n## Out\n", "in")), "failed");
   assert.equal(fragRule(withProof("- ```\n  # In\n  ```\n\n## Out\n", "out")), "passed");
 });
+test("a fence left open at the end of a document is a framework limitation", () => {
+  assert.notEqual(fragRule(withProof("> ```\n> code\n\n## Real\n", "real-x")), "failed");
+});

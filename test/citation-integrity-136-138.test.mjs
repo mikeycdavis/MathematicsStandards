@@ -213,7 +213,7 @@ test("undefined reference links are a framework limitation; fences inside contai
   assert.equal(fragRule(withProof("- ```\n  # In\n  ```\n\n## Out\n", "out")), "passed");
 });
 test("a fence left open at the end of a document is a framework limitation", () => {
-  assert.notEqual(fragRule(withProof("> ```\n> code\n\n## Real\n", "real-x")), "failed");
+  assert.notEqual(fragRule(withProof("```\ncode\n\n## Real\n", "real-x")), "failed");
 });
 test("HTML comments in a heading are dropped", () => {
   assert.equal(fragRule(withProof("## A <!-- note --> B\n", "a--b")), "passed");
@@ -235,4 +235,8 @@ test("inline triple-backtick spans and indented code do not open fences", () => 
 test("shortcut-reference images and list-contained setext", () => {
   assert.equal(fragRule(withProof("## ![logo] Title\n\n[logo]: logo.png\n", "-title")), "passed");
   assert.notEqual(fragRule(withProof("- Proof\n  =====\n", "nope")), "failed");
+});
+test("commented-out headings issue no anchors; a quote ends its fence", () => {
+  assert.equal(fragRule(withProof("## Proof\n\n<!--\n## Proof\n-->\n", "proof-1")), "failed");
+  assert.equal(fragRule(withProof("> ```\n> x\n\n## Real\n\n```\ny\n```\n", "real")), "passed");
 });

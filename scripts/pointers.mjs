@@ -235,7 +235,9 @@ export function markdownAnchors(text) {
   let uncertain = false;
   const issued = new Set();
   let inFence = null; // the opening fence marker while inside a fenced block
-  let start0 = 0;
+  let start0 = 0;
+  let fenceInQuote = false;
+  let inComment = false;
   const lines = String(text).split(/\r?\n/);
   const defined = new Set([...String(text).matchAll(/^\s{0,3}\[([^\]]+)\]:/gm)].map((m) => m[1].toLowerCase()));
   // YAML front matter is not Markdown content.
@@ -249,6 +251,15 @@ export function markdownAnchors(text) {
     // CommonMark: 4+ spaces without a container is indented code; a backtick fence's info string has no backtick.
     if (fence && ((fence[2] === "" && fence[1].replace(/\t/g, "    ").length >= 4) || (fence[3][0] === "`" && fence[4].includes("`")))) fence = null;
     if (fence) fence = [fence[0], fence[3]];
+    if (inFence && fenceInQuote && !/^\s*>/.test(line)) inFence = null; // the quote ended, and its fence with it
+    if (inComment) {
+      if (line.includes("-->")) inComment = false;
+      continue;
+    }
+    if (!inFence && /<!--/.test(line) && !/<!--[\s\S]*-->/.test(line)) {
+      inComment = true; // a multi-line HTML comment renders nothing
+      continue;
+    }
     if (inFence) {
       // A fence closes only with the same character, at least as long as the opener.
       if (fence && fence[1][0] === inFence[0] && fence[1].length >= inFence.length && /^\s*(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*(`+|~+)\s*$/.test(line)) inFence = null;
@@ -256,6 +267,7 @@ export function markdownAnchors(text) {
     }
     if (fence) {
       inFence = fence[1];
+      fenceInQuote = /^\s*>/.test(line);
       continue;
     }
     let heading = /^\s{0,3}(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);

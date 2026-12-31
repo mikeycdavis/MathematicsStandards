@@ -192,10 +192,13 @@ function slug(heading) {
     .trim()
     // Inline links render as their text: `[text](url)` slugs as `text`, not `texturl`.
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    // Inline HTML renders as its text and entities as their character.
+    .replace(/<\/?[A-Za-z][^>]*>/g, "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")
     .toLowerCase()
     // Unicode letters, marks and digits survive (a heading `Résumé` is `résumé`, as on GitHub).
     .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "")
-    .replace(/\s+/g, "-");
+    .replace(/\s/g, "-");
 }
 
 /** Every anchor a Markdown document offers: heading slugs, plus explicit `id=`/`name=` attributes. */
@@ -205,6 +208,7 @@ export function markdownAnchors(text) {
   // Offering those is what keeps a locator that a reader can follow from being reported absent now
   // that an absent fragment is a failure.
   const seen = new Map();
+  let uncertain = false;
   const issued = new Set();
   let inFence = false;
   const lines = String(text).split(/\r?\n/);
@@ -218,8 +222,12 @@ export function markdownAnchors(text) {
     let heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
     // Setext headings: a text line underlined with `===` or `---`.
     if (!heading && /^\s{0,3}\S/.test(line) && !/^\s{0,3}(?:[-*+]\s|>|\d+[.)]\s)/.test(line) && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) {
-      heading = [line, line.trim()];
+      // A setext heading is the whole paragraph above the underline, not only the last line.
+      let start = i;
+      while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>)/.test(lines[start - 1])) start--;
+      heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
     }
+    if (heading && /&#?\w+;/.test(heading[1])) uncertain = true; // numeric/other entities are not decoded here
     // `{#explicit}` wins where a writer supplied one, and the computed slug is still offered: a
     // document can be linked either way and this reports what the document actually provides.
     if (heading) {
@@ -238,6 +246,9 @@ export function markdownAnchors(text) {
     for (const m of line.matchAll(/<[^>]*\b(?:id|name)\s*=\s*["']([^"']+)["']/g)) anchors.add(m[1]);
   }
   anchors.delete("");
+  // A heading whose rendering this slugger does not reproduce (an entity other than the common ones).
+  // Exposed so a missing anchor beside such a heading is a framework limitation, not a project failure.
+  Object.defineProperty(anchors, "uncertain", { value: uncertain });
   return anchors;
 }
 
@@ -313,6 +324,14 @@ function resolveFragmentPointer(projectRoot, raw) {
   // `{#id}`, so a document remains linkable either way.
   if (anchors.has(fragment) || anchors.has(decoded)) {
     return answer(raw, POINTER.resolved, { target: file.target, kind: "fragment", fragment });
+  }
+  if (anchors.uncertain) {
+    return answer(raw, POINTER.unsupported, {
+      target: file.target,
+      kind: file.kind,
+      fragment,
+      reason: `'${file.target}' has a heading whose rendered anchor this framework cannot compute (an HTML entity), so '${fragment}' was not confirmed absent.`,
+    });
   }
   return answer(raw, POINTER.missing, {
     target: file.target,

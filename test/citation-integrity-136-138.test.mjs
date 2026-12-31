@@ -162,3 +162,14 @@ test("duplicate headings colliding with a literal suffix resolve like GitHub (ba
   const body = "## Base\n\n## Base\n\n## Base-1\n";
   for (const a of ["base", "base-1", "base-1-1"]) assert.equal(fragRule(withProof(body, a)), "passed", a);
 });
+test("multiline setext heading resolves as the whole paragraph", () => {
+  assert.equal(fragRule(withProof("Alpha\nBeta\n====\n", "alpha-beta")), "passed");
+  assert.equal(fragRule(withProof("Alpha\nBeta\n====\n", "beta")), "failed");
+});
+test("inline HTML and common entities in a heading resolve", () => {
+  assert.equal(fragRule(withProof("## A <em>B</em>\n", "a-b")), "passed");
+  assert.equal(fragRule(withProof("## A &amp; B\n", "a--b")), "passed");
+});
+test("an uncomputable entity heading makes a missing anchor a framework limitation, not a failure", () => {
+  assert.notEqual(fragRule(withProof("## A &copy; B\n", "whatever")), "failed");
+});

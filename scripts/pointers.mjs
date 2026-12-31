@@ -236,7 +236,8 @@ export function markdownAnchors(text) {
   const issued = new Set();
   let inFence = null; // the opening fence marker while inside a fenced block
   let start0 = 0;
-  let fenceInQuote = false;
+  let fenceInQuote = false;
+  let fenceListIndent = 0;
   let inComment = false;
   const lines = String(text).split(/\r?\n/);
   const defined = new Set([...String(text).matchAll(/^\s{0,3}\[([^\]]+)\]:/gm)].map((m) => m[1].toLowerCase()));
@@ -251,6 +252,7 @@ export function markdownAnchors(text) {
     // CommonMark: 4+ spaces without a container is indented code; a backtick fence's info string has no backtick.
     if (fence && ((fence[2] === "" && fence[1].replace(/\t/g, "    ").length >= 4) || (fence[3][0] === "`" && fence[4].includes("`")))) fence = null;
     if (fence) fence = [fence[0], fence[3]];
+    if (inFence && fenceListIndent > 0 && line.trim() !== "" && line.search(/\S/) < fenceListIndent) inFence = null; // the list item ended
     if (inFence && fenceInQuote && !/^\s*>/.test(line)) inFence = null; // the quote ended, and its fence with it
     if (inComment) {
       if (line.includes("-->")) inComment = false;
@@ -268,6 +270,8 @@ export function markdownAnchors(text) {
     if (fence) {
       inFence = fence[1];
       fenceInQuote = /^\s*>/.test(line);
+      const lm = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+)(?:`{3,}|~{3,})/.exec(line);
+      fenceListIndent = lm ? lm[1].length : 0;
       continue;
     }
     let heading = /^\s{0,3}(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);

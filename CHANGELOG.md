@@ -25,6 +25,7 @@ is one of the arms protecting Standard 21 (see `standards/21-standards-integrity
 - `validate` of the framework's own checkout counts a failed framework-subject integrity rule
   (`integrity.provenance-digest`, `integrity.rule-lifecycle-honest`) as a project failure: NON_COMPLIANT, exit 1.
   Adopter runs are unchanged. Scoring is unchanged (a held decision).
+- **Recorded for 4.0.0, 2027-01-01 (owner: keep scoring unchanged).** Two items are held together here. (1) The missing-anchor change: a locator naming a heading that is not in an existing file now fails, so an adopter with such a locator moves to NON_COMPLIANT; this reclassification is MAJOR material. (2) Open and undecided: whether the self-validation score should match a NON_COMPLIANT verdict. Today a failed framework-subject integrity rule gives NON_COMPLIANT and exit 1 while the score still reads 100, because framework-subject failures are not in the scored set. Scoring is unchanged and that question has not been decided. Nothing here changes `VERSION`, tags or releases.
 
 **Split-subject applicability for manual-review rules (FE-25, #56; refs only).**
 `applicability.<rule>.mode: split-subject` with `declaredSubject`, `appliesTo`,

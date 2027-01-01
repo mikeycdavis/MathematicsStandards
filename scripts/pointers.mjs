@@ -188,34 +188,140 @@ const FRAGMENT_KINDS = new Map([
  * matched on. An approximation that does not admit to being one is a claim.
  */
 function slug(heading) {
-  return heading
-    .trim()
+  // Render the heading to text first. Code spans are literal, so they are lifted out before any
+  // markup stripping and put back afterwards.
+  const literal = [];
+  const lifted = heading.trim().replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_m, _t, body) => {
+    literal.push(/^ .*[^ ].* $/s.test(body) ? body.slice(1, -1) : body);
+    return `\u0000${literal.length - 1}\u0000`;
+  });
+  // Backslash-escaped punctuation is literal text, not markup (`Foo\_bar` keeps its underscore).
+  const escaped = lifted.replace(/\\([!-\/:-@\[-`{-~])/g, (_m, ch) => {
+    literal.push(ch);
+    return `\u0000${literal.length - 1}\u0000`;
+  });
+  const rendered = escaped
+    // Images contribute no text to the heading.
+    .replace(/!\[[^\]]*\]\[[^\]]*\]/g, "")
+    .replace(/!\[[^\]]+\](?![\[(])/g, "")
+    .replace(/!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g, "")
+    // Links render as their text: `[text](url)` and `[text][ref]` slug as `text`.
+    .replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    // Autolinks render as their visible URL.
+    .replace(/<([A-Za-z][A-Za-z0-9+.-]*:[^\s<>]*)>/g, "$1")
+    .replace(/<([^\s<>@]+@[^\s<>@]+)>/g, "$1")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    // Inline HTML renders as its text and common entities as their character.
+    .replace(/<\/?[A-Za-z][^>]*>/g, "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")
+    // Paired underscore emphasis (`_x_`, `__x__`) loses its delimiters; an unmatched or word-internal `_` stays.
+    .replace(/(^|[^\p{L}\p{N}_])(_+)(?=\S)((?:(?!\2)[\s\S])*?\S)\2(?=$|[^\p{L}\p{N}_])/gu, "$1$3")
+    .replace(/\u0000(\d+)\u0000/g, (_m, n) => literal[Number(n)]);
+  return rendered
     .toLowerCase()
-    .replace(/[^\w\s-]/g, "")
-    .replace(/\s+/g, "-");
+    // Unicode letters, marks and digits survive (a heading `Résumé` is `résumé`, as on GitHub).
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "")
+    .replace(/\s/g, "-");
 }
 
 /** Every anchor a Markdown document offers: heading slugs, plus explicit `id=`/`name=` attributes. */
 export function markdownAnchors(text) {
   const anchors = new Set();
-  let inFence = false;
-  for (const line of String(text).split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
+  // #136: a renderer gives the second heading with the same slug `<slug>-1`, the third `<slug>-2`.
+  // Offering those is what keeps a locator that a reader can follow from being reported absent now
+  // that an absent fragment is a failure.
+  const seen = new Map();
+  let uncertain = false;
+  const issued = new Set();
+  let inFence = null; // the opening fence marker while inside a fenced block
+  let start0 = 0;
+  let fenceInQuote = false;
+  let fenceListIndent = 0;
+  let inComment = false;
+  const lines = String(text).split(/\r?\n/);
+  const defined = new Set([...String(text).matchAll(/^\s{0,3}\[([^\]]+)\]:/gm)].map((m) => m[1].toLowerCase()));
+  // YAML front matter is not Markdown content.
+  if (lines[0]?.trim() === "---" && /^[A-Za-z_][\w-]*\s*:/.test(lines[1] ?? "")) {
+    const close = lines.findIndex((l, k) => k > 0 && /^(---|\.\.\.)\s*$/.test(l));
+    if (close > 0) start0 = close + 1;
+  }
+  for (let i = start0; i < lines.length; i++) {
+    const line = lines[i];
+    let fence = /^(\s*)((?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*)(`{3,}|~{3,})(.*)$/.exec(line);
+    // CommonMark: 4+ spaces without a container is indented code; a backtick fence's info string has no backtick.
+    if (fence && ((fence[2] === "" && fence[1].replace(/\t/g, "    ").length >= 4) || (fence[3][0] === "`" && fence[4].includes("`")))) fence = null;
+    if (fence) fence = [fence[0], fence[3]];
+    if (inFence && fenceListIndent > 0 && line.trim() !== "" && line.search(/\S/) < fenceListIndent) inFence = null; // the list item ended
+    if (inFence && fenceInQuote && !/^\s*>/.test(line)) inFence = null; // the quote ended, and its fence with it
+    if (inComment) {
+      if (line.includes("-->")) inComment = false;
       continue;
     }
-    if (inFence) continue;
-    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    const noCode = line.replace(/(`+)[^`]*?\1/g, "");
+    if (!inFence && /^\s{0,3}<!--/.test(noCode) && !/<!--[\s\S]*-->/.test(noCode)) {
+      inComment = true; // a multi-line HTML comment renders nothing
+      continue;
+    }
+    if (inFence) {
+      // A fence closes only with the same character, at least as long as the opener.
+      if (fence && fence[1][0] === inFence[0] && fence[1].length >= inFence.length && /^\s*(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*(`+|~+)\s*$/.test(line)) inFence = null;
+      continue;
+    }
+    if (fence) {
+      inFence = fence[1];
+      fenceInQuote = /^\s*>/.test(line);
+      const lm = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+)(?:`{3,}|~{3,})/.exec(line);
+      fenceListIndent = lm ? lm[1].length : 0;
+      continue;
+    }
+    let heading = /^\s{0,3}(?:(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+))*#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    // Setext headings: a text line underlined with `===` or `---`.
+    if (!heading && /^\s{0,3}\S/.test(line) && !/^\s{0,3}(?:=+|-+|(?:\*\s*){3,}|(?:_\s*){3,})\s*$/.test(line) && !/^\s{0,3}(?:[-*+]\s|>|\d+[.)]\s)/.test(line) && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) {
+      // A setext heading is the whole paragraph above the underline, not only the last line.
+      let start = i;
+      while (start > 0 && lines[start - 1].trim() !== "" && !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[start - 1]) && !/^\s{0,3}(?:#{1,6}\s|```|~~~|[-*+]\s|>|\[[^\]]+\]:)/.test(lines[start - 1])) start--;
+      // A paragraph that touches a raw HTML block may not be a paragraph at all; not reproduced here.
+      if (lines.slice(Math.max(0, start - 1), i + 1).some((l) => /^\s{0,3}<\/?[A-Za-z][^>]*>/.test(l))) uncertain = true;
+      heading = [lines.slice(start, i + 1).map((l) => l.trim()).join(" "), lines.slice(start, i + 1).map((l) => l.trim()).join(" ")];
+    }
+    // An indented ATX line may be a heading inside a list item (or indented code); not told apart here.
+    if (!heading && /^(?: {4,}|\t)#{1,6}\s+\S/.test(line)) uncertain = true;
+    // A setext underline inside a list item is not reproduced here either.
+    if (!heading && /^\s{0,3}(?:[-*+]|\d{1,9}[.)])\s+\S/.test(line) && /^\s{2,}(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) uncertain = true;
+    // A setext underline inside a blockquote or list item is not reproduced here.
+    if (!heading && /^\s{0,3}>/.test(line) && /^\s{0,3}(?:>\s*)+(?:=+|-+)\s*$/.test(lines[i + 1] ?? "")) uncertain = true;
+    for (const m of (heading?.[1] ?? "").matchAll(/!\[([^\]]+)\](?![\[(])/g)) {
+      if (!defined.has(m[1].toLowerCase())) uncertain = true;
+    }
+    // A reference-style link whose definition is absent renders literally; this does not reproduce that.
+    if (heading) for (const m of heading[1].matchAll(/\[[^\]]*\]\[([^\]]*)\]/g)) {
+      if (m[1] !== "" && !defined.has(m[1].toLowerCase())) uncertain = true;
+    }
+    if (heading && [...heading[1].matchAll(/&#?\w+;/g)].some((e) => !/^&(?:amp|lt|gt|quot|nbsp);$/.test(e[0]))) uncertain = true; // numeric/other entities are not decoded here
     // `{#explicit}` wins where a writer supplied one, and the computed slug is still offered: a
     // document can be linked either way and this reports what the document actually provides.
     if (heading) {
       const explicit = /\{#([^}\s]+)\}\s*$/.exec(heading[1]);
       if (explicit) anchors.add(explicit[1]);
-      anchors.add(slug(heading[1].replace(/\{#[^}\s]+\}\s*$/, "")));
+      const computed = slug(heading[1].replace(/\{#[^}\s]+\}\s*$/, ""));
+      // Allocate against every anchor already issued, as GitHub does: `## Base`, `## Base`, `## Base-1`
+      // yield `base`, `base-1` and `base-1-1`.
+      let candidate = computed;
+      let times = seen.get(computed) ?? 0;
+      while (issued.has(candidate)) candidate = `${computed}-${++times}`;
+      seen.set(computed, times);
+      issued.add(candidate);
+      anchors.add(candidate);
     }
     for (const m of line.matchAll(/<[^>]*\b(?:id|name)\s*=\s*["']([^"']+)["']/g)) anchors.add(m[1]);
   }
+  // A fence still open at the end of the document may have been ended by its container instead; not reproduced here.
+  if (inFence || inComment) uncertain = true;
   anchors.delete("");
+  // A heading whose rendering this slugger does not reproduce (an entity other than the common ones).
+  // Exposed so a missing anchor beside such a heading is a framework limitation, not a project failure.
+  Object.defineProperty(anchors, "uncertain", { value: uncertain });
   return anchors;
 }
 
@@ -266,7 +372,20 @@ function resolveFragmentPointer(projectRoot, raw) {
     });
   }
 
+  // `#L10` / `#L10-L12` are GitHub line anchors, not headings. Whether a line exists is not what this
+  // check establishes, so it is set aside as a framework limitation, never reported as a project failure.
+  if (/^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$/.test(fragment)) {
+    return answer(raw, POINTER.unsupported, {
+      target: file.target,
+      kind: file.kind,
+      fragment,
+      reason: `'${fragment}' is a line anchor; line anchors are not resolved by this framework, so it was not looked for.`,
+    });
+  }
+
   const anchors = markdownAnchors(text);
+  let decoded = fragment;
+  try { decoded = decodeURIComponent(fragment); } catch { /* keep as written */ }
   // The declared fragment is compared as written, against the anchors the document actually offers.
   // It is deliberately NOT slugged first: `slug()` strips punctuation, so slugging both sides makes a
   // locator `#a.b` match a heading `A.B` whose only anchor is `ab` — a fragment the document does not
@@ -276,8 +395,16 @@ function resolveFragmentPointer(projectRoot, raw) {
   // slug form, and §3 of design/fe-44-locator-contract.md measured zero anchored evidence locators
   // across both frozen adopters. Headings still contribute their computed slug AND any explicit
   // `{#id}`, so a document remains linkable either way.
-  if (anchors.has(fragment)) {
+  if (anchors.has(fragment) || anchors.has(decoded)) {
     return answer(raw, POINTER.resolved, { target: file.target, kind: "fragment", fragment });
+  }
+  if (anchors.uncertain) {
+    return answer(raw, POINTER.unsupported, {
+      target: file.target,
+      kind: file.kind,
+      fragment,
+      reason: `'${file.target}' has a heading whose rendered anchor this framework cannot compute (an HTML entity), so '${fragment}' was not confirmed absent.`,
+    });
   }
   return answer(raw, POINTER.missing, {
     target: file.target,
@@ -290,6 +417,6 @@ function resolveFragmentPointer(projectRoot, raw) {
     reason:
       `'${file.target}' exists and contains no section '${fragment}'. Matched against ${anchors.size} heading ` +
       `anchor(s) computed from the document; a heading whose slug a renderer computes differently would read ` +
-      `absent here, which is why this is reported as a recommendation rather than a failure.`,
+      `absent here, which is why an anchor written in a form this framework does not compute should be corrected to the heading's slug.`,
   });
 }

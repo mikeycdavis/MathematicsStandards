@@ -10,6 +10,10 @@ Baseline: `bfe7215`. Every measurement below was taken on that commit, from thro
 `test/fixtures/math-compliant` outside the repository. No adopter record, rule, standard, or detector
 was modified to produce them.
 
+> **Amendment (#136, owner-approved option A, 2026-12-31).** Falsifier D2 below is superseded: an absent anchor
+> now fails `evidence.locator-fragment-resolves` (required/error) and moves the verdict. D3, D4, D5 and D7 still
+> hold. Per section 6 the reclassification is MAJOR and joins the held 4.0.0 bundle.
+
 ## 1. What was measured, and why it changes the question
 
 FE-44 records the falsifier as a verdict defect: an existing file with a nonexistent anchor passes and

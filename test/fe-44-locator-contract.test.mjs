@@ -152,10 +152,16 @@ test("D1 · and the difference is visible somewhere a reader of the envelope wou
 // makes the report truthful, rather than the one that makes the framework strictest.
 // ---------------------------------------------------------------------------
 
-test("D2 · an unresolvable anchor leaves the required rule passing and the verdict COMPLIANT", () => {
+// #136 option A (owner-approved 2026-12-23) supersedes the original D2: the containing-file rule still
+// passes (its published contract is unchanged) but an absent anchor now fails its own required rule,
+// so the verdict moves and the surface says so.
+test("D2 · an absent anchor leaves artifact-linked passing, fails the fragment rule, and moves the verdict", () => {
   const e = envelopeFor("locator-anchor-absent");
   assert.equal(ruleOf(e, REQUIRED_RULE).status, "passed", "containing-file resolution is the published contract");
-  assert.equal(e.status, "COMPLIANT", "an unresolvable fragment must not move the verdict");
+  assert.equal(ruleOf(e, FRAGMENT_RULE).status, "failed");
+  assert.equal(e.status, "NON_COMPLIANT", "a nonexistent anchor must affect the verdict");
+  const cited = citedArtifacts(e);
+  assert.match(cited.reason ?? "", /not found/, "the surface must not claim every declared locator resolved");
 });
 
 test("D2 · the required rule's published metadata is untouched", () => {
@@ -243,9 +249,9 @@ test("D5 · and the new rule does fire where there IS a subject, or D5 measures 
   const e = envelopeFor("locator-anchor-absent");
   const rule = ruleOf(e, FRAGMENT_RULE);
   assert.notEqual(rule.notEvaluatedBecause, "no-subject", "an anchored ledger is a subject for this rule");
-  assert.equal(rule.status, "warning", "an unresolvable fragment is the case this rule exists to report");
-  assert.equal(rule.level, "recommended", "a required rule here would be Model 2 by another route");
-  assert.equal(rule.severity, "warning");
+  assert.equal(rule.status, "failed", "an unresolvable fragment is the case this rule exists to report");
+  assert.equal(rule.level, "required", "#136 option A: an absent anchor fails");
+  assert.equal(rule.severity, "error");
   const finding = findingFor(e, FRAGMENT_RULE);
   assert.match(finding.evidence.join("\n"), /#no-such-section/, "the finding must name the fragment it could not find");
   assert.equal(finding.label, "OBSERVED", "the file was read and searched; that is an observation");

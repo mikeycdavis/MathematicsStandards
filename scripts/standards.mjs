@@ -20,7 +20,7 @@
  */
 
 import { readdir, readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { loadCatalog, assertBindings, coverage, resolve as resolveRule } from "./catalog.mjs";
@@ -1188,6 +1188,22 @@ function detectNumericsAsProof() {
 // ---------------------------------------------------------------------------
 
 const DOI = /^10\.\d{4,9}\/\S+$/;
+/**
+ * The DOI-shaped string in a citation, or null. #138: this used to extract with the same pattern
+ * `DOI` tests with, so the malformed branch could never fire and a prefix with too few digits was
+ * never extracted at all. A string is now DOI-shaped when it is introduced by `doi`/`doi.org/`, or
+ * when it is already a well-formed bare DOI. Trailing sentence punctuation is not part of it.
+ */
+export function extractDoiCandidates(citation) {
+  const out = [];
+  const re = /(?:\bdoi\s*[:=]?\s*|doi\.org\/)(10\.[^\s,;)\]>"'<]*)|\b(10\.\d{4,9}\/[^\s,;)\]>"'<]+)/gi;
+  for (const m of String(citation).matchAll(re)) {
+    const raw = (m[1] ?? m[2]).replace(/[.,;:?!'")>\]’”]+$/u, "");
+    if (raw && !out.includes(raw)) out.push(raw);
+  }
+  return out;
+}
+export const extractDoiCandidate = (citation) => extractDoiCandidates(citation)[0] ?? null;
 const ARXIV = /^(arXiv:)?(\d{4}\.\d{4,5}(v\d+)?|[a-z-]+(\.[A-Z]{2})?\/\d{7})$/i;
 
 function detectLiterature(dangling) {
@@ -1203,9 +1219,9 @@ function detectLiterature(dangling) {
 
   const malformed = [];
   for (const [slug, citation] of ledger.references) {
-    const doi = /\b(10\.\d{4,9}\/\S+)/.exec(citation)?.[1];
+    const dois = extractDoiCandidates(citation);
     const arxiv = /\barXiv:\s*(\S+)/i.exec(citation)?.[1];
-    if (doi && !DOI.test(doi)) malformed.push(`${slug} — malformed DOI '${doi}'`);
+    for (const doi of dois) if (!DOI.test(doi)) malformed.push(`${slug} — malformed DOI '${doi}'`);
     if (arxiv && !ARXIV.test(arxiv)) malformed.push(`${slug} — malformed arXiv identifier '${arxiv}'`);
   }
   if (malformed.length > 0) {
@@ -1821,9 +1837,9 @@ function detectLocatorFragments() {
   report("evidence.locator-fragment-resolves", {
     message:
       `${absent.length} evidence locator(s) name a location inside a file that was not found there. The file exists, so ` +
-      `evidence.artifact-linked passes and this is a recommendation, not a failure: the usual cause is a renamed heading ` +
-      `rather than absent evidence. Anchors are matched against heading slugs computed by this framework, so a heading a ` +
-      `renderer slugs differently would read absent here.`,
+      `evidence.artifact-linked passes, but the location the project cited is not in it: the usual cause is a renamed ` +
+      `heading, and the evidence is cited by a place that does not exist. Anchors are matched against heading slugs ` +
+      `(and explicit ids) computed by this framework; fix the anchor or cite the section that carries the evidence.`,
     evidence: absent,
     label: "OBSERVED",
   });
@@ -2674,7 +2690,7 @@ const resolveSurface = (surface) => {
       return resolved(
         ledger
           ? [...ledger.references]
-              .filter(([, citation]) => /\b10\.\d{4,9}\/\S+|\barXiv:/i.test(citation))
+              .filter(([, citation]) => extractDoiCandidate(citation) !== null || /\barXiv:/i.test(citation))
               .map(([slug]) => `${LEDGER_PATH}#${slug}`)
               .sort()
           : [],
@@ -2684,7 +2700,20 @@ const resolveSurface = (surface) => {
       // The resolved containing files, plus the locators as declared. FE-44: the second list is
       // what makes an anchor that resolves and an anchor that does not distinguishable in the
       // record, and it is additive — nothing reads `paths` differently because of it.
-      return resolved([...citedPaths].sort(), { locators: [...citedLocators].sort() });
+      {
+        // #136 option A. The surface no longer says every citation resolved when a declared anchor was
+        // looked for and is not there. `items` and `locators` are unchanged (design D6/D7); the
+        // difference is carried in the existing `reason` field, so the envelope gains no key and no token.
+        const missingAnchors = declaredFragmentPointers().filter((e) => fragmentWasSearched(e) && e.answer.status === POINTER.missing);
+        return resolved([...citedPaths].sort(), {
+          locators: [...citedLocators].sort(),
+          reason:
+            missingAnchors.length === 0
+              ? null
+              : `${missingAnchors.length} declared locator(s) name a location that was searched for and not found: ` +
+                missingAnchors.map((e) => e.locator).sort().join("; "),
+        });
+      }
     case "declared-locator-fragments": {
       // The subject of evidence.locator-fragment-resolves: anchored locators whose fragment this
       // framework could actually look for. Three answers, and the difference between them is the
@@ -2771,6 +2800,15 @@ const resolveSurface = (surface) => {
   }
 };
 
+function isFrameworkSelfValidation() {
+  const norm = (p) => {
+    let r;
+    try { r = realpathSync(p); } catch { r = path.resolve(p); }
+    return process.platform === "win32" ? r.toLowerCase() : r;
+  };
+  return norm(root) === norm(HOME);
+}
+
 const buildInspections = () => new Map(EVALUATED_RULES.map((id) => [id, inspectionFor(id, resolveSurface)]));
 let inspections = buildInspections();
 const evaluateArgs = {
@@ -2782,6 +2820,9 @@ const evaluateArgs = {
   today,
   digests,
   files: relativeFileSet,
+  // Validating the framework's own checkout: a failure of the framework's own integrity is then
+  // this project's failure, and must not be filed under "failures that are not this project's".
+  selfValidation: isFrameworkSelfValidation(),
 };
 
 /**

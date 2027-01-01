@@ -64,7 +64,7 @@ const RESULT = { passed: "passed", failed: "failed", warning: "warning", skipped
  * envelope would carry is held; see design/fe25-split-subject-applicability.md, "Held behind 3.0".
  * A split rule is never `not-applicable`.
  */
-export function evaluate({ catalog, policy, findings, evaluated, inspections, today, digests, files }) {
+export function evaluate({ catalog, policy, findings, evaluated, inspections, today, digests, files, selfValidation = false }) {
   // Fail closed: an invalid split declaration is a configuration error, never a result.
   if (policy) {
     const invalid = validateApplicability(policy, catalog, { splitOnly: true });
@@ -367,7 +367,7 @@ export function evaluate({ catalog, policy, findings, evaluated, inspections, to
     });
   }
 
-  const verdict = summarise(results, policy);
+  const verdict = summarise(results, policy, { selfValidation });
   verdict.splitSubject = splitSubject;
   return verdict;
 }
@@ -567,7 +567,7 @@ function base(
   };
 }
 
-function summarise(results, policy) {
+function summarise(results, policy, { selfValidation = false } = {}) {
   const counts = { passed: 0, failed: 0, warnings: 0, skipped: 0 };
   for (const r of results) {
     if (r.status === RESULT.passed) counts.passed++;
@@ -620,14 +620,21 @@ function summarise(results, policy) {
    * and could not, and an unearnable slot says exactly that without claiming more.
    */
   const isRequired = (r) => r.level === "required";
+  // #136. evidence.locator-fragment-resolves became required so that an absent anchor fails. Its
+  // unresolved case is different in kind from a mistyped path: every anchored locator the project
+  // declared is one this framework cannot follow (a Lean or Python symbol). That is the framework's
+  // limitation (design/fe-44-locator-contract.md D5), so it must not occupy an unearnable slot and
+  // must not move the verdict. A missing containing file is still caught by evidence.artifact-linked.
+  const FRAMEWORK_LIMITATION_WHEN_BLOCKED = new Set(["evidence.locator-fragment-resolves"]);
+  const blockedOnProject = (r) => r.inspected?.blocked === true && !FRAMEWORK_LIMITATION_WHEN_BLOCKED.has(r.ruleId);
   const unresolvedRequired = applicable.filter(
-    (r) => isProjectSubject(r) && isRequired(r) && r.inspected?.blocked === true,
+    (r) => isProjectSubject(r) && isRequired(r) && blockedOnProject(r),
   );
   const scored = applicable.filter(
     (r) =>
       isProjectSubject(r) &&
       isRequired(r) &&
-      (r.status !== RESULT.skipped || r.inspected?.blocked === true),
+      (r.status !== RESULT.skipped || blockedOnProject(r)),
   );
   const scoredIds = new Set(scored.map((r) => r.ruleId));
   for (const r of results) r.scored = scoredIds.has(r.ruleId);
@@ -651,7 +658,12 @@ function summarise(results, policy) {
   // reported — `foreignFailures`, and its own block in the render — but it is not this project's
   // non-compliance, and putting it here was how `§0h` produced a verdict about the wrong repository.
   const requiredFailures = results.filter(
-    (r) => r.status === RESULT.failed && !(r.disposition === "excepted") && isProjectSubject(r),
+    (r) =>
+      r.status === RESULT.failed &&
+      !(r.disposition === "excepted") &&
+      // Self-validation only: the framework's own integrity is this project's property when the
+      // project is the framework. Adopter runs keep the foreign-failure listing unchanged.
+      (isProjectSubject(r) || (selfValidation && r.inspected?.subject === "framework")),
   );
   const foreignFailures = foreign
     .filter((r) => r.status === RESULT.failed)
